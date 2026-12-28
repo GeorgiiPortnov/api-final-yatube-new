@@ -1,16 +1,15 @@
 from django.shortcuts import get_object_or_404
-
-from rest_framework.mixins import (
-    CreateModelMixin,
-    ListModelMixin,
-    RetrieveModelMixin,
-)
+from rest_framework.filters import SearchFilter
+from rest_framework.mixins import CreateModelMixin, ListModelMixin
 from rest_framework.permissions import (
     IsAuthenticated,
     IsAuthenticatedOrReadOnly,
 )
-
-from rest_framework.viewsets import GenericViewSet, ModelViewSet
+from rest_framework.viewsets import (
+    GenericViewSet,
+    ModelViewSet,
+    ReadOnlyModelViewSet,
+)
 
 from posts.models import Comment, Follow, Group, Post
 
@@ -36,15 +35,17 @@ class CommentViewSet(ModelViewSet):
     serializer_class = CommentSerializer
     permission_classes = (IsAuthenticatedOrReadOnly, IsOwnerOrReadOnly)
 
+    def get_post(self):
+        return get_object_or_404(Post, pk=self.kwargs['post_id'])
+
     def get_queryset(self):
-        return Comment.objects.filter(post_id=self.kwargs['post_id'])
+        return Comment.objects.filter(post=self.get_post())
 
     def perform_create(self, serializer):
-        post = get_object_or_404(Post, pk=self.kwargs['post_id'])
-        serializer.save(author=self.request.user, post=post)
+        serializer.save(author=self.request.user, post=self.get_post())
 
 
-class GroupViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
+class GroupViewSet(ReadOnlyModelViewSet):
     queryset = Group.objects.all()
     serializer_class = GroupSerializer
     permission_classes = (IsAuthenticatedOrReadOnly,)
@@ -52,17 +53,14 @@ class GroupViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
 
 
 class FollowViewSet(ListModelMixin, CreateModelMixin, GenericViewSet):
-    queryset = Follow.objects.all()
     serializer_class = FollowSerializer
     permission_classes = (IsAuthenticated,)
     pagination_class = None
+    filter_backends = (SearchFilter,)
+    search_fields = ('following__username',)
 
     def get_queryset(self):
-        qs = Follow.objects.filter(user=self.request.user)
-        search_term = self.request.query_params.get('search')
-        if search_term:
-            qs = qs.filter(following__username__icontains=search_term)
-        return qs
+        return Follow.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
